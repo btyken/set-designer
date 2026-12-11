@@ -250,3 +250,7 @@
 .qc-group[open] summary b { background: var(--ink); color: var(--paper); }
 .qc-group .qc-list { padding-bottom: 14px; }
 .qc-other { justify-self: end; }
+.qc-more summary { cursor: pointer; font-size: .9em; margin-bottom: 6px; }
+.qc-new { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
+.qc-new label { display: grid; gap: 4px; font-size: .9em; }
+.qc-new .error:empty { display: none; }
