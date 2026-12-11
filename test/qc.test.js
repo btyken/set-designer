@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // qc.js only touches the page inside its render functions, so its helpers load in Node.
-const { clipName, sizeText, groupClips } = await import('../public/shoot-dashboard/qc.js');
+const { clipName, sizeText, groupClips, productRows, codeFromName } = await import('../public/shoot-dashboard/qc.js');
 
 test('clip names follow TYPE_SHOOTER_PRODUCT_PART_DATE_VERSION', () => {
   assert.equal(clipName({ shooter: 'maye', product: 'AIOG', part: 'hook', date: new Date(2026, 8, 28), version: 1 }), 'BRS_MAYE_AIOG_HOOK_092826_V1');
@@ -45,4 +45,21 @@ test('waiting clips are grouped by shoot, newest first, with held clips on top',
   ]);
   assert.deepEqual(groups.map((g) => [g.title, g.clips.map((c) => c.id)]), [['Not from a shoot', ['c']], ['SHOOT-0009', ['b']], ['SHOOT-0002', ['a', 'd']]]);
   assert.equal(groups[2].sub, 'Maye · 4EVER GLOW SET · 2026-11-17');
+});
+
+test('clip names need no part, and a part still goes in when given', () => {
+  assert.equal(clipName({ shooter: 'abe', product: 'IGC', date: new Date(2026, 11, 9), version: 5 }), 'BRS_ABE_IGC_120926_V5');
+});
+
+test('featured products come first, the rest in a second row', () => {
+  const list = [{ code: 'TIGHB', featured: true }, { code: 'IGC', featured: true }, { code: 'SS' }];
+  assert.deepEqual(productRows(list), { top: list.slice(0, 2), rest: [list[2]] });
+  assert.deepEqual(productRows([{ code: 'SS' }]), { top: [{ code: 'SS' }], rest: [] });
+});
+
+test('a new product gets a code from its name', () => {
+  assert.equal(codeFromName('Holiday Glow Set'), 'HGS');
+  assert.equal(codeFromName('4-Ever Glow Set'), '4EGS');
+  assert.equal(codeFromName('Instaglow'), 'INST');
+  assert.equal(codeFromName(''), '');
 });
