@@ -53,7 +53,7 @@ export const sizeText = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} 
 
 const PART_KEY = 'sd-qc-part';
 const open = new Set(); // groups the checker has opened; the first group opens by itself
-const state = { lastPart: '', code: '', name: '', clips: [], done: [], thumbs: {}, failedFolderSet: true, trackerUrl: '', trackerLinked: true, more: false, loading: false, error: '', open: null };
+const state = { lastPart: '', productChoices: [], code: '', name: '', clips: [], done: [], thumbs: {}, failedFolderSet: true, trackerUrl: '', trackerLinked: true, more: false, loading: false, error: '', open: null };
 /** Called with the tracker sheet's link once it is known, so the dashboard can show Open tracker. */
 let onTracker = () => {};
 export const setTrackerListener = (fn) => { onTracker = fn; };
@@ -128,7 +128,7 @@ export async function renderQc() {
       h('div', { class: 'qc-list' }, g.clips.map((c) => h('button', { class: 'qc-clip', type: 'button', onclick: () => openClip(c) },
         h('span', { class: 'qc-thumb' }, state.thumbs[c.id] ? h('img', { src: state.thumbs[c.id], alt: '' }) : h('i', {}, '▶')),
         h('strong', {}, c.name),
-        h('span', {}, [c.part, c.needsPart ? 'pick the part when passing' : c.nameProblem ? 'name needs fixing' : '', c.size ? sizeText(c.size) : ''].filter(Boolean).join(' · ') || 'ready to check')))))),
+        h('span', {}, [c.part, c.needsProduct ? `pick the product${c.needsPart ? ' and part' : ''} when passing` : c.needsPart ? 'pick the part when passing' : c.nameProblem ? 'name needs fixing' : '', c.size ? sizeText(c.size) : ''].filter(Boolean).join(' · ') || 'ready to check')))))),
     nameMaker(),
     state.done.length > 0 && h('h3', {}, 'Just checked'),
     h('ul', { class: 'list qc-done' }, state.done.map((d) => h('li', {},
@@ -166,7 +166,7 @@ async function load() {
     const res = await call('qcList');
     // kept in checking order, so "next clip" after a decision stays inside the same shoot
     res.clips = groupClips(res.clips).flatMap((g) => g.clips);
-    Object.assign(state, { clips: res.clips, done: res.done || [], more: !!res.more, failedFolderSet: res.failedFolderSet !== false, trackerUrl: res.trackerUrl || '', trackerLinked: res.trackerLinked !== false });
+    Object.assign(state, { clips: res.clips, productChoices: res.productChoices || [], done: res.done || [], more: !!res.more, failedFolderSet: res.failedFolderSet !== false, trackerUrl: res.trackerUrl || '', trackerLinked: res.trackerLinked !== false });
     if (state.trackerUrl) onTracker(state.trackerUrl);
   } catch (err) {
     state.error = err.message;
@@ -243,24 +243,33 @@ function openClip(clip) {
     other, failGo);
   // A tracker clip's name has no reel part, so the checker picks one when passing it.
   let part = '';
+  // A clip from a shoot of several products ("12.12 BUNDLE") gets its product picked too (Ken, 11 Dec 2026: choices
+  // for ma'am Marie, TIGHB, IGC or DRB; the list is SETTINGS "QC product choices" in the Reel Approval sheet).
+  let product = '';
   const parts = h('div', { class: 'qc-reasons', hidden: true },
     h('p', { class: 'help' }, 'Where in a reel does this clip go?'),
-    h('div', { class: 'chiprow' }, PARTS.map((p) => h('button', { class: 'chipbtn', type: 'button', onclick: () => { part = p; rememberPart(p); decide('PASSED'); } }, p))));
-  const showParts = () => {
-    reasons.hidden = true;
-    parts.hidden = false;
-    parts.scrollIntoView({ block: 'nearest' });
+    h('div', { class: 'chiprow' }, PARTS.map((p) => h('button', { class: 'chipbtn', type: 'button', onclick: () => { part = p; rememberPart(p); pass(); } }, p))));
+  const products = h('div', { class: 'qc-reasons', hidden: true },
+    h('p', { class: 'help' }, 'Which product is in this clip?'),
+    h('div', { class: 'chiprow' }, state.productChoices.map((p) => h('button', { class: 'chipbtn', type: 'button', title: p.name, onclick: () => { product = p.code; pass(); } }, `${p.code} · ${p.name}`))));
+  const show = (step) => {
+    for (const el of [reasons, parts, products]) el.hidden = el !== step;
+    step.scrollIntoView({ block: 'nearest' });
+  };
+  // the product first, then the part, then it passes
+  const pass = () => {
+    if (clip.needsProduct && !product) return show(products);
+    if (clip.needsPart && !part) return show(parts);
+    decide('PASSED');
   };
   // Clips from one shoot are mostly the same part, so the last one picked is offered in one tap.
   const quick = clip.needsPart && PARTS.includes(state.lastPart) ? state.lastPart : '';
   const passBtn = h('button', { class: 'btn pass', type: 'button', onclick: () => {
-    if (!clip.needsPart) return decide('PASSED');
-    if (!quick) return showParts();
-    part = quick;
-    decide('PASSED');
+    if (quick && !part) part = quick;
+    pass();
   } }, quick ? `✓ PASSED · ${quick}` : '✓ PASSED');
-  const otherPart = quick && h('button', { class: 'btn small qc-other', type: 'button', onclick: showParts }, `Not ${quick}? Pick another part`);
-  const failBtn = h('button', { class: 'btn fail', type: 'button', onclick: () => { parts.hidden = true; reasons.hidden = false; reasons.scrollIntoView({ block: 'nearest' }); } }, '✕ FAILED');
+  const otherPart = quick && h('button', { class: 'btn small qc-other', type: 'button', onclick: () => { part = ''; show(parts); } }, `Not ${quick}? Pick another part`);
+  const failBtn = h('button', { class: 'btn fail', type: 'button', onclick: () => show(reasons) }, '✕ FAILED');
   const prev = neighbour(state.clips, clip, -1);
   const next = neighbour(state.clips, clip, +1);
   const go = (to) => {
@@ -290,7 +299,7 @@ function openClip(clip) {
     passBtn.disabled = failBtn.disabled = failGo.disabled = true;
     msg.textContent = '';
     try {
-      await call('qcDecide', { id: clip.id, decision, reason: decision === 'FAILED' ? reason : '', part });
+      await call('qcDecide', { id: clip.id, decision, reason: decision === 'FAILED' ? reason : '', part, ...(product ? { product } : {}) });
       const i = state.clips.indexOf(clip);
       state.clips = state.clips.filter((c) => c !== clip);
       state.done.unshift({ name: clip.name, decision, reason: decision === 'FAILED' ? reason : '', by: state.name });
@@ -320,6 +329,7 @@ function openClip(clip) {
       msg,
       h('div', { class: 'qc-buttons' }, failBtn, passBtn),
       otherPart,
+      products,
       parts,
       reasons));
   document.body.append(box);
